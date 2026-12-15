@@ -34,6 +34,7 @@ void close_socket(Socket sock) {
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 namespace zp_test {
