@@ -55,6 +55,8 @@ jobs:
   musl:
     name: musl static (Ubuntu)
     runs-on: ubuntu-latest
+    env:
+      MUSL_CXX: musl-gcc
     steps:
       - uses: actions/checkout@v4
         with:
