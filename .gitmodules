@@ -1,0 +1,15 @@
+[submodule "libs/zeta-runtime"]
+	path = libs/zeta-runtime
+	url = https://github.com/jesspig/zeta-runtime.git
+[submodule "libs/zeta-security"]
+	path = libs/zeta-security
+	url = https://github.com/jesspig/zeta-security.git
+[submodule "third_party/curl"]
+	path = third_party/curl
+	url = https://github.com/curl/curl.git
+[submodule "third_party/mbedtls"]
+	path = third_party/mbedtls
+	url = https://github.com/Mbed-TLS/mbedtls.git
+[submodule "third_party/zlib"]
+	path = third_party/zlib
+	url = https://github.com/madler/zlib.git

@@ -1,0 +1,72 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(Threads)
+find_dependency(zeta-runtime)
+
+include("${CMAKE_CURRENT_LIST_DIR}/zeta-providers-targets.cmake")
+
+# Installed consumption links libcurl: prefer an external CURL
+# package; otherwise (or when curl was installed from the in-tree
+# build) wire the archives installed alongside this package
+# (libcurl + mbedTLS + zlib live in the same prefix lib dir).
+find_package(CURL QUIET)
+if(NOT TARGET CURL::libcurl AND TARGET zeta_providers::zeta_providers)
+  file(GLOB _zp_curl_candidates
+    "${PACKAGE_PREFIX_DIR}/lib/libcurl*.lib"
+    "${PACKAGE_PREFIX_DIR}/lib/libcurl*.a")
+  if(_zp_curl_candidates)
+    add_library(CURL::libcurl STATIC IMPORTED)
+    foreach(_zp_candidate IN LISTS _zp_curl_candidates)
+      if(_zp_candidate MATCHES "-d\.(lib|a)$")
+        set_property(TARGET CURL::libcurl PROPERTY
+          IMPORTED_LOCATION_DEBUG "${_zp_candidate}")
+      elseif(_zp_candidate MATCHES "libcurl\.(lib|a)$")
+        set_property(TARGET CURL::libcurl PROPERTY
+          IMPORTED_LOCATION_RELEASE "${_zp_candidate}")
+        set_property(TARGET CURL::libcurl PROPERTY
+          IMPORTED_LOCATION_RELWITHDEBINFO "${_zp_candidate}")
+        set_property(TARGET CURL::libcurl PROPERTY
+          IMPORTED_LOCATION_MINSIZEREL "${_zp_candidate}")
+      endif()
+    endforeach()
+    get_target_property(_zp_loc CURL::libcurl IMPORTED_LOCATION_RELEASE)
+    if(NOT _zp_loc)
+      get_target_property(_zp_loc CURL::libcurl IMPORTED_LOCATION_DEBUG)
+    endif()
+    if(_zp_loc)
+      set_property(TARGET CURL::libcurl PROPERTY IMPORTED_LOCATION "${_zp_loc}")
+    endif()
+  endif()
+endif()
+
+# Transitive archives installed alongside (in-tree installs only;
+# the globs are empty for external-dependency installs).
+if(TARGET CURL::libcurl)
+  set(_zp_deps "")
+  foreach(_zp_name mbedtls mbedx509 mbedcrypto everest p256m)
+    file(GLOB _zp_found
+      "${PACKAGE_PREFIX_DIR}/lib/${_zp_name}*.lib"
+      "${PACKAGE_PREFIX_DIR}/lib/lib${_zp_name}*.a")
+    list(APPEND _zp_deps ${_zp_found})
+  endforeach()
+  file(GLOB _zp_zlib_found
+    "${PACKAGE_PREFIX_DIR}/lib/z*.lib"
+    "${PACKAGE_PREFIX_DIR}/lib/libz*.a")
+  list(APPEND _zp_deps ${_zp_zlib_found})
+  if(_zp_deps AND WIN32)
+    list(APPEND _zp_deps ws2_32 bcrypt wldap32 crypt32 iphlpapi)
+  endif()
+  if(_zp_deps)
+    set_property(TARGET CURL::libcurl APPEND PROPERTY
+      INTERFACE_LINK_LIBRARIES "${_zp_deps}")
+  endif()
+endif()
+
+if(TARGET CURL::libcurl AND TARGET zeta_providers::zeta_providers)
+  set_property(TARGET zeta_providers::zeta_providers APPEND PROPERTY
+    INTERFACE_LINK_LIBRARIES CURL::libcurl)
+endif()
+
+check_required_components(zeta-providers)
