@@ -53,20 +53,20 @@ jobs:
         run: ctest --test-dir build -C Debug --output-on-failure
 
   musl:
-    name: musl static (Ubuntu)
+    name: musl static (Alpine)
     runs-on: ubuntu-latest
-    env:
-      MUSL_CXX: musl-gcc
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Install musl toolchain
-        run: sudo apt-get update && sudo apt-get install -y musl-tools ninja-build
-      - name: Configure
-        run: cmake --preset musl-static
-      - name: Build
-        run: cmake --build --preset musl-static
-      - name: Test
-        run: ctest --preset musl-static --output-on-failure
+      - name: Build and test in Alpine (musl)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work alpine:3.20 sh -ec '
+            apk add --no-cache cmake ninja build-base linux-headers perl python3 git &&
+            MUSL_CXX=g++ cmake --preset musl-static -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH &&
+            cmake --build --preset musl-static &&
+            ctest --preset musl-static --output-on-failure'
+      - name: Restore workspace ownership
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .
 
