@@ -446,7 +446,7 @@ bool StandinServer::start() {
                      reinterpret_cast<const char*>(&enabled), sizeof(enabled));
   sockaddr_in address{};
   address.sin_family = AF_INET;
-  address.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   address.sin_port = 0;
   if (::bind(impl_->listen_sock, reinterpret_cast<const sockaddr*>(&address),
              sizeof(address)) != 0 ||
@@ -463,7 +463,7 @@ bool StandinServer::start() {
     impl_->listen_sock = kInvalidSocket;
     return false;
   }
-  impl_->port = ::ntohs(bound.sin_port);
+  impl_->port = ntohs(bound.sin_port);
   impl_->stopping.store(false);
   impl_->thread = std::thread(serve_loop, impl_.get());
   return true;
