@@ -6,6 +6,10 @@
 #include <cstring>
 #include <random>
 
+#if !defined(_WIN32)
+#include <signal.h>
+#endif
+
 #include <curl/curl.h>
 
 #include "normalize.hpp"
@@ -97,6 +101,20 @@ std::string ProviderClient::generate_idempotency_key() const {
 }
 
 namespace {
+
+// Ignore SIGPIPE process-wide exactly once (zeta-process paradigm).
+// CURLOPT_NOSIGNAL is also set per transfer below, which keeps curl
+// itself from raising/handling the signal for timeouts; this
+// ignore complements it: any socket write from this
+// process after the peer closed must surface as a transport error
+// (handled by the retry classification), never terminate the host
+// application. No-op on Windows (Winsock has no SIGPIPE).
+void ignore_sigpipe_once() {
+#if !defined(_WIN32)
+  static std::once_flag flag;
+  std::call_once(flag, [] { ::signal(SIGPIPE, SIG_IGN); });
+#endif
+}
 
 struct TransferContext {
   const CancellationToken* token = nullptr;
@@ -296,6 +314,7 @@ Result<std::string> build_request_body(const ChatRequest& request) {
 Result<CompletionInfo> ProviderClient::stream_chat(
     const ChatRequest& request, const CancellationToken& token,
     const EventCallback& on_event) const {
+  ignore_sigpipe_once();
   static std::once_flag curl_once;
   std::call_once(curl_once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
 

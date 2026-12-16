@@ -35,6 +35,7 @@ void close_socket(Socket sock) {
 #include <cerrno>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
 namespace zp_test {
@@ -50,6 +51,17 @@ void close_socket(Socket sock) {
 
 namespace zp_test {
 namespace {
+
+// Ignore SIGPIPE process-wide exactly once (zeta-process paradigm):
+// the scripted handler may write after the client cancels and
+// closes; without this the test process dies with SIGPIPE (macOS
+// CI) instead of observing a send error. No-op on Windows.
+void ignore_sigpipe_once() {
+#if !defined(_WIN32)
+  static std::once_flag flag;
+  std::call_once(flag, [] { ::signal(SIGPIPE, SIG_IGN); });
+#endif
+}
 
 int net_send(void* ctx, const unsigned char* buf, std::size_t len) {
   const Socket sock = *static_cast<const Socket*>(ctx);
@@ -423,6 +435,7 @@ void StandinServer::use_tls(const void* cert, const void* key) {
 }
 
 bool StandinServer::start() {
+  ignore_sigpipe_once();
 #ifdef _WIN32
   static std::once_flag wsa_once;
   std::call_once(wsa_once, [] {
