@@ -1,11 +1,10 @@
-#include "zeta/providers/client.hpp"
+#include "zeta/providers/fetch.hpp"
 #include "zeta_security/credential_store.hpp"
 #include "zeta_security/hooks.hpp"
 
-// Compile-time shape agreement with the pinned security headers
-// (IF-02): this library consumes the hook shapes, never the
-// security implementation. If a future security pin changes a
-// field type, this translation unit fails to build.
+// Compile-time shape agreement with the pinned security headers:
+// egress request fields and hook decision values mirror the
+// security shapes; the security library itself is never linked.
 
 static_assert(std::is_same_v<
     decltype(zeta::providers::EgressRequest::destination),

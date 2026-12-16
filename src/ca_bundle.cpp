@@ -1,4 +1,4 @@
-#include "zeta/providers/client.hpp"
+#include "zeta/providers/fetch.hpp"
 
 #if defined(ZETA_PROVIDERS_HAVE_CA_BUNDLE)
 #include "zeta_providers_ca_bundle.hpp"

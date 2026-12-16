@@ -1,58 +1,77 @@
 #pragma once
 
-// Structured errors for the provider layer (IF-01, E-PROV-01). Error
-// text is fixed per error code: credentials, request payloads,
-// destinations and provider response bodies are never interpolated,
-// so messages are safe to log.
+// Provider stream errors (TS AgentStreamError) and their
+// classification (TS classifyProviderError). Error text never
+// interpolates credentials, destinations or payload bodies.
 
-#include <cstdint>
+#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
 
 namespace zeta::providers {
 
-enum class ErrorCode : int {
-  kOk = 0,
-  kInvalidArgument,
-  kCredentialUnavailable,
-  kEgressDenied,
-  kHookFailed,
-  kCancelled,
-  kTlsVerifyFailed,
-  kTransport,
-  kHttpStatus,
-  kStreamInterrupted,
-  kInvalidPayload,
-  kProviderError,
+enum class ProviderErrorKind {
+  kRateLimit,
+  kServer,
+  kTimeout,
+  kNetwork,
+  kAuth,
+  kInvalidRequest,
+  kAborted,
+  kUnknown,
 };
 
-// Fixed machine-readable name per code (for example "tls_verify_failed").
-const char* error_code_name(ErrorCode code) noexcept;
+const char* provider_error_kind_name(ProviderErrorKind kind) noexcept;
 
-struct Error {
-  ErrorCode code = ErrorCode::kOk;
-  int http_status = 0;   // provider HTTP status when relevant, else 0
-  int native_code = 0;   // transport-native code (for example a curl code)
-  int attempts = 0;      // transport attempts made before this outcome
+struct AgentStreamError {
+  std::string code;
+  std::string message;
+  std::optional<int> status;
+  std::optional<double> retryAfterMs;
+  std::optional<std::string> provider;
+  std::optional<std::string> responseId;
+  // Only the incomplete-stream error carries this (TS sets it inside
+  // the error object); classification drops it like TS does.
+  std::optional<double> durationMs;
 
-  [[nodiscard]] bool ok() const noexcept { return code == ErrorCode::kOk; }
+  [[nodiscard]] bool ok() const noexcept { return code.empty(); }
   explicit operator bool() const noexcept { return ok(); }
 
-  // Fixed safe message for the code; contains no caller data. The HTTP
-  // status case appends the numeric status only.
-  [[nodiscard]] std::string message() const;
-
-  // Spec family: provider-scope failures map to "E-PROV-01"; success,
-  // invalid arguments and cancellation have no spec code and return an
-  // empty string.
-  [[nodiscard]] const char* spec_code() const noexcept;
+  // Spec family: every provider failure maps to "E-PROV-01"; an
+  // empty code (success-shaped) and aborts have no spec code.
+  [[nodiscard]] const char* spec_code() const noexcept {
+    return (!code.empty() && code != "aborted") ? "E-PROV-01" : "";
+  }
 };
 
-inline Error make_error(ErrorCode code, int http_status = 0, int native_code = 0,
-                       int attempts = 0) {
-  return Error{code, http_status, native_code, attempts};
-}
+using Error = AgentStreamError;
+
+// Thrown-value carrier mirroring TS throw semantics across stream
+// boundaries (fetch failures, abort signals, error-chunk rethrows
+// inside retry/broker wrappers).
+struct ProviderStreamException : std::exception {
+  AgentStreamError error;
+
+  explicit ProviderStreamException(AgentStreamError value)
+      : error(std::move(value)) {}
+  const char* what() const noexcept override { return error.message.c_str(); }
+};
+
+struct ClassifiedProviderError {
+  ProviderErrorKind kind = ProviderErrorKind::kUnknown;
+  bool retryable = false;
+  AgentStreamError error;
+};
+
+// TS classifyProviderError over an already-flattened error record
+// (status/code may live at the top level; nested-record lookup in TS
+// collapses into these fields at construction sites).
+ClassifiedProviderError classify_provider_error(const AgentStreamError& value);
+
+// Classification for non-ProviderStreamException thrown values
+// (message only, code "unknown"), mirroring recordOf() on a JS Error.
+ClassifiedProviderError classify_provider_error_from_message(std::string message);
 
 template <typename T>
 class Result {
