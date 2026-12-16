@@ -1,7 +1,6 @@
 #include "test_util.hpp"
 #include "zeta/providers/providers.hpp"
 
-#include <ctime>
 #include <string>
 #include <vector>
 
@@ -77,16 +76,12 @@ int main() {
 
   // retry.spec: Retry-After seconds and HTTP date; plus number branch.
   {
-    const double now_ms = zeta::providers::now_millis();
+    constexpr double now_ms = 784111772000.0;  // 1994-11-06 08:49:32 UTC
     const auto two = parse_retry_after(std::string("2"), now_ms);
     CHECK(two.has_value() && *two == 2000.0);
-    const std::time_t target = std::time(nullptr) + 5;
-    std::tm tm{};
-    gmtime_s(&tm, &target);
-    char buffer[64];
-    std::strftime(buffer, sizeof(buffer), "%a, %d %b %Y %H:%M:%S GMT", &tm);
-    const auto dated = parse_retry_after(std::string(buffer), now_ms);
-    CHECK(dated.has_value() && *dated > 3000.0);
+    const auto dated = parse_retry_after(
+        std::string("Sun, 06 Nov 1994 08:49:37 GMT"), now_ms);
+    CHECK(dated.has_value() && *dated == 5000.0);
     CHECK(!parse_retry_after(std::nullopt, now_ms).has_value());
     CHECK(!parse_retry_after(std::string("  "), now_ms).has_value());
     CHECK(!parse_retry_after(std::string("soon"), now_ms).has_value());
@@ -96,7 +91,7 @@ int main() {
     CHECK(numeric.has_value() && *numeric == 2500.0);
     CHECK(!parse_retry_after_number(-1.0).has_value());
     const auto past = parse_retry_after(
-        std::string("Sun, 06 Nov 1994 08:49:37 GMT"), now_ms);
+        std::string("Sun, 06 Nov 1994 08:49:31 GMT"), now_ms);
     CHECK(past.has_value() && *past == 0.0);
   }
 
