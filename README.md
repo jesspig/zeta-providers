@@ -1,31 +1,49 @@
 # zeta-providers
 
-**模型提供方**：统一模型提供方层：流式对话接口、libcurl SSE 适配、重试退避、取消语义与 CA 内嵌（mbedTLS 后端）。凭据与出站判定经钩子注入，本仓不保存凭据。
+**模型提供方**：统一模型提供方层：多协议流式适配、提供方路由、模型目录、重试退避、取消语义与 CA 内嵌（mbedTLS 后端）。凭据与出站判定经钩子注入，本仓不保存凭据。
 
 ## 功能
 
-- 统一流式事件接口与规范化：`ProviderClient::stream_chat`（事件回调）与 `chat`（聚合）
-  输出 `message_start` / `text_delta` / `finish` 规范化事件，原始
-  SSE 帧不出本仓（下游不二次解释）。
-- SSE 分块解析（任意字节切分）、断线续传：重连携带 `Last-Event-ID`，
-  已投递序列号去重，不重不丢序。
-- 重试退避：可注入策略（次数/基数/倍率/上限/抖动）与睡眠器；429 遵从
-  `Retry-After`；每次逻辑请求登记幂等键（`Idempotency-Key` 头在全部
-  尝试中复用），重试不重复计费面以服务端按键去重为准。
-- 取消双通道：`CancellationToken` 检查点（每事件投递前）加连接中断
-  （curl 进度回调中止传输）加退避睡眠中断；取消后不再启动新回调。
-- CA 内嵌与 TLS 校验：默认校验对端，CA 束以字符串字面量编译进库
-  （`certs/ca-bundle.pem`，见该目录说明），调用方可注入自有 PEM 束；
-  自签等不受信证书被拒且不重试。
+- 多协议适配：`openai-chat`（含 `bedrock-invoke` 兼容网关别名）、
+  `openai-responses`、`anthropic-messages`、`google-generate`；
+  `resolve_provider_adapter` 按 api 标识解析，未知标识返回错误。
+- 统一流式事件：文本、推理、工具调用分片与 done/error 终态；
+  stopReason 四态（stop/length/error/aborted），usage 多拼写归一，
+  durationMs/responseId 随终态透传；没有终态的流以
+  `incomplete_stream/no_completion` 结束。
+- 工具调用与历史转换：工具 schema、工具结果与 assistant 工具调用记录在
+  各协议间转换；每种协议保持自己的字段形状（如 OpenAI 家族的
+  `tool_call_id`、Anthropic 的 `tool_result/tool_use` 块、Google 的
+  `functionResponse` 分组、Responses 的 `function_call_output`）。
+- SSE 帧解析：任意字节切分；仅以空 LF 行分帧、逐 data 行产出、空载荷
+  跳过、EOF 残余帧丢弃；非法 JSON 帧跳过并继续。
+- 提供方路由（`ProviderBroker`）：显式 provider > 模型全名 > 前缀 >
+  通配 > 由模型推断，整体接 fallback 并去重；`normalize`（经重试包装）
+  与 `passthrough` 两种终态策略；onRoute/onPayload/onResponse/
+  onProviderStreamEvent 观察钩子；全部未产出时给 `provider_unavailable`。
+- 模型目录与分派：内置 provider/model 目录（`catalog_providers`/
+  `catalog_models`）、注册表解析（精确 id > 大小写折叠 id > 别名 >
+  模型名，重复别名首胜）、base URL 三级解析（显式 > `ZETA_BASE_URL` >
+  目录默认）、凭据三级解析（注入钩子 > 显式 > provider 环境变量表/
+  `ZETA_API_KEY`）；模型选项装饰（上下文/价格/effort 排序）以注入
+  元数据表运行。
+- 重试（`with_provider_retry`）：错误分类驱动；仅在尚未产出任何分片前
+  重试；`Retry-After` 支持秒数与 HTTP 日期，并受最大退避与 15 分钟全局
+  上限钳制；指数退避加抖动；按类别预算与 one-shot 模式；无终态的流不重试。
+- 取消：`CancellationToken` 贯穿传输、读取与退避睡眠；中止投影为
+  `aborted` 错误分片或 `done(aborted)`。
+- Fetch 传输：`FetchTransport` 抽象加 libcurl 实现；逐跳出站判定，
+  仅 http/https，默认校验 TLS、可注入 CA 束；重定向逐跳经过判定。
 - 凭据与 egress 经注入钩子（形状与安全仓接口对齐，编译期静态断言
   守门）：缺钩子按配置失败关闭，钩子抛异常按结构化错误上报，
   错误文本与日志只含固定文案与数值，永不含凭据/目标/载荷。
 
 ## 非范围
 
-- Agent 循环与工具（下游与主仓）；工具调用增量帧在本层忽略。
-- 凭据存储与产品策略（经钩子注入）；不跟随重定向（3xx 按状态错误
-  结构化上报，避免未经 egress 判定的跳转目标）。
+- Agent 循环与工具执行（下游与主仓）。
+- 凭据存储与产品策略（经钩子注入）。
+- 平台特定签名与发布产物（POSIX/macOS 由 CI 验证）。
+- 非流式聚合便捷面（调用方以流式接口自行聚合）。
 
 ## 快速开始
 
@@ -48,22 +66,32 @@ target_link_libraries(your_target PRIVATE zeta_providers::zeta_providers)
 最小流式调用：
 
 ```cpp
-zeta::providers::ClientOptions options;
-options.base_url = "https://provider.example";
-options.hooks.credential = [](const zeta::providers::CredentialRequest&) {
-  return std::optional<zeta::providers::SecretString>(
-      zeta::providers::SecretString("..."));  // 由注入方持有
+using namespace zeta::providers;
+
+auto transport = std::make_shared<CurlFetchTransport>();
+ProviderConfig config;
+config.provider = "openai";
+config.model = "gpt-4o";
+config.credential = [](const CredentialRequest&) {
+  return std::optional<SecretString>(SecretString("..."));  // 由注入方持有
 };
-const zeta::providers::ProviderClient client(options);
-zeta::providers::ChatRequest request;
-request.model = "model-1";
-request.messages.push_back(
-    zeta::providers::Message{zeta::providers::Role::kUser, "hello", ""});
-const auto result = client.stream_chat(
-    request, [](const zeta::providers::StreamEvent& event) {
-      // handle normalized events
-    });
+const auto stream_fn = create_provider_stream_fn(config, transport);
+if (!stream_fn.ok()) {
+  throw std::runtime_error(stream_fn.error().message);
+}
+AgentStreamRequest request;
+AgentMessage message;
+message.role = Role::kUser;
+message.content = zeta::runtime::Value::string("hello");
+request.messages.push_back(std::move(message));
+stream_fn.value()(request, [](const AgentStreamChunk& chunk) {
+  // 处理文本/推理/工具调用/done/error
+  return true;
+});
 ```
+
+需要多提供方回退时改用 `ProviderBroker`：注册各 provider 的
+`AgentStreamFn`，设置 routes/fallback，再经 `stream(request, sink)` 消费。
 
 ## 构建与测试
 
@@ -90,9 +118,10 @@ cmake --preset asan         # RelWithDebInfo + ASan/UBSan（全量注入，
   需 POSIX CI 容器提供 musl 工具链，本机 Windows 不跑该 preset。
 - 跑单个测试：`ctest --test-dir build/dev -R <pattern>`
 - 质量门：测试计数棘轮（`count_gate`，基线只增不减、零跳过登记）、
-  ASan/UBSan preset 常绿；解析面含逐字节切分与种子随机分片覆盖。
-- 测试全部使用本机回环替身 HTTP/SSE 服务（含 TLS 替身运行时生成
-  测试 CA），无密钥环境可跑通，不依赖真实提供方。
+  ASan/UBSan preset 常绿；SSE 解析面覆盖任意字节切分与 CRLF 行为。
+- 测试以可编程 `FetchTransport` 替身注入响应为主；TLS/端到端路径另用
+  本机回环替身服务（运行时生成测试 PKI）驱动真实 curl 传输。无真实
+  网络、无密钥环境可跑通，不依赖真实提供方。
 
 ## 依赖关系
 

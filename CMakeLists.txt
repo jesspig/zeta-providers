@@ -151,14 +151,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/certs/ca-bundle.pem")
 endif()
 
 add_library(zeta_providers
+  src/adapters.cpp
+  src/broker.cpp
   src/ca_bundle.cpp
-  src/client.cpp
+  src/catalog.cpp
+  src/dispatch.cpp
+  src/discovery.cpp
   src/error.cpp
-  src/normalize.cpp
+  src/fetch_curl.cpp
+  src/image.cpp
+  src/model_catalog.cpp
   src/protocol.cpp
+  src/registry.cpp
   src/retry.cpp
   src/security_shape.cpp
-  src/sse_parser.cpp
 )
 add_library(zeta_providers::zeta_providers ALIAS zeta_providers)
 
@@ -187,7 +193,10 @@ target_include_directories(zeta_providers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/li
 # BUILD_INTERFACE: the exported target must not reference the in-tree
 # libcurl (not in any export set); the package config re-attaches an
 # externally found CURL::libcurl for installed consumption.
-target_link_libraries(zeta_providers PRIVATE "$<BUILD_INTERFACE:CURL::libcurl>" zeta_runtime)
+target_link_libraries(zeta_providers PRIVATE "$<BUILD_INTERFACE:CURL::libcurl>")
+# Public headers include zeta/runtime/value.hpp (message content), so
+# the runtime link is part of this library interface.
+target_link_libraries(zeta_providers PUBLIC zeta_runtime)
 if(ZETA_PROVIDERS_BUILD_THIRD_PARTY)
   # mbedcrypto PUBLIC-links these in-tree archives; curl consumes
   # mbedTLS by file path, so pull them in explicitly for final links.

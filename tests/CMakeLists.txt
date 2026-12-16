@@ -27,17 +27,21 @@ function(zeta_providers_add_test name source)
   endif()
 endfunction()
 
-zeta_providers_add_test(sse_parser sse_parser_test.cpp)
-zeta_providers_add_test(normalize normalize_test.cpp)
-zeta_providers_add_test(retry_policy retry_policy_test.cpp)
-zeta_providers_add_test(streaming streaming_test.cpp)
-zeta_providers_add_test(retry retry_test.cpp)
-zeta_providers_add_test(cancel cancel_test.cpp)
-zeta_providers_add_test(tls tls_test.cpp)
-zeta_providers_add_test(hooks hooks_test.cpp)
-target_link_libraries(zp_hooks PRIVATE zeta_runtime)
+zeta_providers_add_test(retry_spec retry_spec_test.cpp)
+zeta_providers_add_test(protocol protocol_test.cpp)
+zeta_providers_add_test(adapters_spec adapters_spec_test.cpp)
+zeta_providers_add_test(broker_spec broker_spec_test.cpp)
+zeta_providers_add_test(catalog_spec catalog_spec_test.cpp)
+zeta_providers_add_test(dispatch_spec dispatch_spec_test.cpp)
+zeta_providers_add_test(discovery_spec discovery_spec_test.cpp)
+zeta_providers_add_test(image_spec image_spec_test.cpp)
+zeta_providers_add_test(model_catalog_spec model_catalog_spec_test.cpp)
+zeta_providers_add_test(fetch_transport fetch_transport_spec_test.cpp)
+# Keep loopback fixtures isolated from proxies configured for external traffic.
+set_tests_properties(fetch_transport PROPERTIES TIMEOUT 60
+  ENVIRONMENT "NO_PROXY=127.0.0.1,localhost,::1;no_proxy=127.0.0.1,localhost,::1")
 add_test(NAME count_gate COMMAND ${CMAKE_COMMAND}
   -DTEST_FILE=${CMAKE_BINARY_DIR}/tests/CTestTestfile.cmake
   -DBASELINE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/baseline_count.txt
   -P ${CMAKE_CURRENT_SOURCE_DIR}/count_gate.cmake)
-set_tests_properties(cancel PROPERTIES TIMEOUT 60)
+set_tests_properties(retry_spec PROPERTIES TIMEOUT 60)
